@@ -83,19 +83,24 @@ It bridges **human intent** and **your OS**: screen awareness, document understa
 # 1. Enter project
 cd Agent
 
-# 2. Virtual env
+# 2. First-time setup only
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
-
-# 3. Dependencies
 pip install -r requirements.txt
 playwright install
-
-# 4. API keys
 cp config/api_keys.example.json config/api_keys.json
 # → add your Gemini + OpenRouter keys
 
-# 5. Launch
+# 3. Every time you open a new terminal
+source .venv/bin/activate
+
+# 4. Run
+python main.py
+```
+
+In **Cursor**, after opening this folder, a new terminal already puts `.venv` on your PATH — so you can run:
+
+```bash
 python main.py
 ```
 
