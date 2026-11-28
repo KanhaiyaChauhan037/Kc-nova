@@ -1,0 +1,39 @@
+# Virtual env & Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Secrets & credentials
+config/api_keys.json
+config/*token*.json
+config/client_secret*.json
+*.pem
+.env
+.env.*
+
+# Personal / runtime data
+memory/long_term.json
+memory/jobs/resume.json
+memory/jobs/packets/
+memory/instagram/
+memory/youtube/
+memory/news_cache/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs & temp
+*.log
+*.tmp
+.cache/
