@@ -146,7 +146,6 @@ API keys and personal memory stay **local**.
 ## 📜 License
 
 Personal & non-commercial use only.  
-Licensed under **[Creative Commons BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)**.
 
 ---
 
