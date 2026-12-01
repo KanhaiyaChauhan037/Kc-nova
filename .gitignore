@@ -20,7 +20,17 @@ config/client_secret*.json
 # Personal / runtime data
 memory/long_term.json
 memory/jobs/resume.json
+memory/jobs/prefs.json
 memory/jobs/packets/
+memory/jobs/resumes/
+memory/jobs/applications.json
+memory/jobs/jobs_cache.json
+memory/jobs/activity.jsonl
+memory/jobs/approvals/
+memory/jobs/screenshots/
+memory/jobs/payloads/
+memory/jobs/browser_profile/
+memory/jobs/chrome_debug_profile/
 memory/instagram/
 memory/youtube/
 memory/news_cache/

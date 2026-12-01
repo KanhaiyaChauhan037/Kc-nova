@@ -141,10 +141,24 @@ Agent/
 
 ---
 
+## 💼 Job Application Agent
+
+Built into the existing `job_agent` tool (see `docs/JOB_APPLICATION_AGENT.md`).
+
+- Resume intelligence + versioned copies  
+- Portal search (LinkedIn **manual-assisted**; others assistive)  
+- Match scores, application prep, **human approval before submit**  
+- Dedicated Playwright browser profile (not your personal Chrome)  
+
+```bash
+cp memory/jobs/prefs.example.json memory/jobs/prefs.json
+# voice: "analyse my resume" / "find React Native jobs" / "prepare application"
+```
+
 ## 🔐 Privacy
 
 API keys and personal memory stay **local**.  
-`config/api_keys.json`, resume data, and memory files are **gitignored** — never commit them.
+`config/api_keys.json`, resume data, job browser profile, and memory files are **gitignored** — never commit them.
 
 ---
 

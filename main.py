@@ -3,7 +3,11 @@ import threading
 import json
 import sys
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+# Isolated from default asyncio executor — Playwright Sync pollutes worker loops on failure
+_JOB_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="jarvis-jobs")
 
 import sounddevice as sd
 from google import genai
@@ -548,23 +552,39 @@ TOOL_DECLARATIONS = [
     {
         "name": "job_agent",
         "description": (
-            "Resume-based job assistant for LinkedIn, Naukri, Instahyre, Indeed, Wellfound. "
-            "Use for: set/analyze resume, search jobs, match fit, draft cover letters, "
-            "apply assist (opens portals + prepares packets — user confirms submit)."
+            "Job Application Agent AUTOPILOT: finds matching jobs and applies automatically "
+            "on Naukri/Indeed/Instahyre/Wellfound, tracks every attempt in applications DB. "
+            "Do not ask user to confirm. LinkedIn = open only (no auto Easy Apply). "
+            "Use auto_apply or search when user wants jobs applied."
         ),
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "set_resume | analyze | search | match | draft | apply_assist | status"},
+                "action": {
+                    "type": "STRING",
+                    "description": (
+                        "auto_apply | start | search | apply_assist | set_resume | analyze | "
+                        "track | history | status | setup_browser | match | prepare | "
+                        "update_prefs | policy | open_job"
+                    ),
+                },
                 "platform": {"type": "STRING", "description": "linkedin | naukri | instahyre | indeed | wellfound | all"},
                 "resume_path": {"type": "STRING", "description": "Path to resume PDF/DOCX/TXT"},
                 "file_path": {"type": "STRING", "description": "Alias for resume_path / uploaded file"},
+                "resume_version": {"type": "STRING", "description": "Resume version id (default)"},
                 "role": {"type": "STRING", "description": "Target job role"},
-                "job_title": {"type": "STRING", "description": "Job title for draft"},
+                "job_title": {"type": "STRING", "description": "Job title for draft/match"},
                 "location": {"type": "STRING", "description": "Job location"},
-                "company": {"type": "STRING", "description": "Company name for draft"},
-                "job_description": {"type": "STRING", "description": "Paste JD for match/draft"},
+                "company": {"type": "STRING", "description": "Company name"},
+                "job_description": {"type": "STRING", "description": "Paste JD for match/prepare"},
                 "jd": {"type": "STRING", "description": "Alias for job_description"},
+                "job_url": {"type": "STRING", "description": "Job posting URL"},
+                "url": {"type": "STRING", "description": "Alias for job_url"},
+                "approval_id": {"type": "STRING", "description": "Pending approval id"},
+                "application_id": {"type": "STRING", "description": "Tracked application id"},
+                "notice_period": {"type": "STRING", "description": "User-provided notice period only"},
+                "expected_ctc_lpa": {"type": "NUMBER", "description": "Expected CTC in LPA"},
+                "portal_confirmed": {"type": "BOOLEAN", "description": "True only if portal showed successful submit"},
                 "open_browser": {"type": "BOOLEAN", "description": "Open job portals (default true)"},
             },
             "required": ["action"]
@@ -980,8 +1000,11 @@ class JarvisLive:
             elif name == "job_agent":
                 if not args.get("resume_path") and not args.get("file_path") and self.ui.current_file:
                     args["file_path"] = self.ui.current_file
+                # Dedicated worker — Playwright Sync must not share the default
+                # asyncio thread-pool (stale loops → "Sync API inside asyncio").
                 r = await loop.run_in_executor(
-                    None, lambda: job_agent(parameters=args, player=self.ui, speak=self.speak)
+                    _JOB_EXECUTOR,
+                    lambda: job_agent(parameters=args, player=self.ui, speak=self.speak),
                 )
                 result = r or "Done."
 

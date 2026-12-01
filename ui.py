@@ -5,6 +5,7 @@ import math
 import os
 import platform
 import random
+import re
 import subprocess
 import sys
 import threading
@@ -23,9 +24,9 @@ from PyQt6.QtGui import (
     QRadialGradient, QShortcut,
 )
 from PyQt6.QtWidgets import (
-    QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QPushButton, QScrollArea, QSizePolicy, QTextEdit,
-    QVBoxLayout, QWidget, QProgressBar,
+    QApplication, QDialog, QFileDialog, QFrame, QGraphicsDropShadowEffect,
+    QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QScrollArea,
+    QSizePolicy, QTextBrowser, QTextEdit, QVBoxLayout, QWidget, QProgressBar,
 )
 
 def _base_dir() -> Path:
@@ -1261,11 +1262,487 @@ class SetupOverlay(QWidget):
         self.done.emit(key, or_key, self._sel_os)
 
 
+class JobApprovalDialog(QDialog):
+    """Human gate before any job application submit."""
+
+    def __init__(self, preview: dict, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Job application approval — K.C.")
+        self.setMinimumSize(520, 560)
+        self._decision = "reject"
+        self._preview = preview or {}
+
+        lay = QVBoxLayout(self)
+        title = QLabel(
+            f"{self._preview.get('job_title', 'Role')} @ {self._preview.get('company', 'Company')}"
+        )
+        title.setFont(QFont("Courier New", 13, QFont.Weight.Bold))
+        lay.addWidget(title)
+
+        meta = QLabel(
+            f"Portal: {self._preview.get('portal') or '—'}  ·  "
+            f"Match: {self._preview.get('match_score')}%  ·  "
+            f"Resume: {self._preview.get('resume_version')}\n"
+            f"URL: {self._preview.get('job_url') or '—'}\n"
+            f"Approval bound to hash: {self._preview.get('content_hash')}"
+        )
+        meta.setWordWrap(True)
+        lay.addWidget(meta)
+
+        body = QTextEdit()
+        body.setReadOnly(True)
+        body.setPlainText(json.dumps(self._preview, indent=2))
+        lay.addWidget(body, stretch=1)
+
+        warn = QLabel("I will NOT submit without your explicit approval.")
+        warn.setStyleSheet(f"color: {C.RED};")
+        lay.addWidget(warn)
+
+        row = QHBoxLayout()
+        for label, decision in (
+            ("Approve", "approve"),
+            ("Reject", "reject"),
+            ("Pause", "pause"),
+            ("Stop", "stop"),
+        ):
+            btn = QPushButton(label)
+            btn.clicked.connect(lambda _=False, d=decision: self._choose(d))
+            row.addWidget(btn)
+        lay.addLayout(row)
+
+    def _choose(self, decision: str):
+        self._decision = decision
+        self.accept()
+
+    def decision(self) -> str:
+        return self._decision
+
+
+class ResumeTailorGlassDialog(QDialog):
+    """Robotic glass popup — opens on tailor start, then streams word-by-word diffs."""
+
+    def __init__(self, payload: dict, parent=None):
+        super().__init__(parent)
+        self._payload = payload or {}
+        self.setWindowTitle("Resume adaptation — K.C.")
+        self.setModal(False)
+        self.setMinimumSize(760, 600)
+        self.resize(820, 640)
+        self.setWindowFlags(
+            Qt.WindowType.Dialog
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(10, 10, 10, 10)
+
+        panel = QFrame()
+        panel.setObjectName("glassPanel")
+        panel.setStyleSheet(
+            f"""
+            QFrame#glassPanel {{
+                background: rgba(0, 18, 28, 0.78);
+                border: 1px solid rgba(0, 212, 255, 0.45);
+                border-radius: 16px;
+            }}
+            QLabel {{
+                background: transparent;
+                color: {C.TEXT};
+            }}
+            QPushButton {{
+                background: rgba(0, 40, 58, 0.75);
+                color: {C.PRI};
+                border: 1px solid rgba(0, 212, 255, 0.55);
+                border-radius: 6px;
+                padding: 8px 14px;
+                font-family: "Courier New";
+                font-weight: bold;
+                letter-spacing: 1px;
+            }}
+            QPushButton:hover {{
+                background: rgba(0, 80, 110, 0.85);
+                color: {C.WHITE};
+            }}
+            QTextBrowser {{
+                background: rgba(0, 12, 20, 0.40);
+                border: 1px solid rgba(0, 212, 255, 0.22);
+                border-radius: 10px;
+                color: {C.TEXT};
+                padding: 6px;
+            }}
+            """
+        )
+        glow = QGraphicsDropShadowEffect(self)
+        glow.setBlurRadius(36)
+        glow.setOffset(0, 0)
+        glow.setColor(QColor(0, 212, 255, 140))
+        panel.setGraphicsEffect(glow)
+
+        lay = QVBoxLayout(panel)
+        lay.setContentsMargins(18, 16, 18, 14)
+        lay.setSpacing(8)
+
+        hdr = QHBoxLayout()
+        brand = QLabel("◆  K.C.  ·  LIVE WORD DIFF")
+        brand.setFont(QFont("Courier New", 12, QFont.Weight.Bold))
+        brand.setStyleSheet(f"color: {C.PRI}; letter-spacing: 2px;")
+        hdr.addWidget(brand)
+        hdr.addStretch(1)
+        self._status = QLabel("STANDBY")
+        self._status.setStyleSheet(
+            f"color: {C.GREEN}; font-family: 'Courier New'; font-size: 10px;"
+        )
+        hdr.addWidget(self._status)
+        lay.addLayout(hdr)
+
+        self._job = QLabel(
+            f"TARGET  //  {self._payload.get('job_title') or 'Role'}  @  "
+            f"{self._payload.get('company') or 'Company'}"
+        )
+        self._job.setFont(QFont("Courier New", 10))
+        self._job.setStyleSheet(f"color: {C.ACC2};")
+        self._job.setWordWrap(True)
+        lay.addWidget(self._job)
+
+        self._score_lbl = QLabel(self._payload.get("message") or "")
+        self._score_lbl.setStyleSheet(
+            f"color: {C.ACC}; font-family: 'Courier New'; font-size: 11px; font-weight: bold;"
+        )
+        self._score_lbl.setWordWrap(True)
+        lay.addWidget(self._score_lbl)
+
+        self._stats = QLabel("Waiting for adaptation stream…")
+        self._stats.setStyleSheet(
+            f"color: {C.GREEN}; font-family: 'Courier New'; font-size: 10px;"
+        )
+        self._stats.setWordWrap(True)
+        lay.addWidget(self._stats)
+
+        scan = QFrame()
+        scan.setFixedHeight(2)
+        scan.setStyleSheet(
+            "background: qlineargradient(x1:0,y1:0,x2:1,y2:0, "
+            "stop:0 transparent, stop:0.4 #00d4ff, stop:0.7 #00ff88, stop:1 transparent);"
+        )
+        lay.addWidget(scan)
+
+        self._chips = QLabel("")
+        self._chips.setWordWrap(True)
+        self._chips.setTextFormat(Qt.TextFormat.RichText)
+        self._chips.setStyleSheet("font-family: 'Courier New'; font-size: 10px;")
+        lay.addWidget(self._chips)
+
+        legend = QLabel(
+            '<span style="color:#7dffb3">▌ + added words</span> &nbsp; '
+            '<span style="color:#ff9aab;text-decoration:line-through">▌ − removed words</span> &nbsp; '
+            '<span style="color:#4a90a0">▌ kept</span>'
+        )
+        legend.setTextFormat(Qt.TextFormat.RichText)
+        legend.setStyleSheet("font-family: 'Courier New'; font-size: 10px;")
+        lay.addWidget(legend)
+
+        self._browser = QTextBrowser()
+        self._browser.setOpenExternalLinks(False)
+        lay.addWidget(self._browser, stretch=1)
+
+        foot = QHBoxLayout()
+        note = QLabel("Live word stream while resume adapts to JD — no invented skills.")
+        note.setStyleSheet(
+            f"color: {C.TEXT_DIM}; font-size: 9px; font-family: 'Courier New';"
+        )
+        note.setWordWrap(True)
+        foot.addWidget(note, stretch=1)
+        self._skip_btn = QPushButton("SKIP TO END")
+        self._skip_btn.clicked.connect(self._skip_animation)
+        self._skip_btn.setEnabled(False)
+        foot.addWidget(self._skip_btn)
+        self._close_btn = QPushButton("ACKNOWLEDGE")
+        self._close_btn.clicked.connect(self.accept)
+        self._close_btn.setEnabled(False)
+        foot.addWidget(self._close_btn)
+        lay.addLayout(foot)
+
+        outer.addWidget(panel)
+
+        self._tokens: list[tuple[str, str]] = []
+        self._html_parts: list[str] = []
+        self._idx = 0
+        self._done = False
+        self._waiting = True
+        self._cursor_on = True
+        self._added_words = 0
+        self._removed_words = 0
+        self._pulse_i = 0
+
+        self._anim = QTimer(self)
+        self._anim.timeout.connect(self._tick_words)
+
+        self._blink = QTimer(self)
+        self._blink.timeout.connect(self._tick_cursor)
+        self._blink.start(420)
+
+        self._pulse = QTimer(self)
+        self._pulse.timeout.connect(self._tick_pulse)
+        self._pulse.start(350)
+
+        self._secs = 18
+        self._close_tmr = QTimer(self)
+        self._close_tmr.timeout.connect(self._tick_close)
+
+        phase = (self._payload.get("phase") or "done").lower()
+        if phase == "start":
+            self._enter_waiting()
+        else:
+            self.apply_stream_payload(self._payload)
+
+    def _chip_text(self, payload: dict | None = None) -> str:
+        p = payload or self._payload
+        emp = p.get("emphasized_keywords") or []
+        reinf = p.get("reinforced_keywords") or []
+        parts = ['<span style="color:#00d4ff">JD SURFACED:</span> ']
+        if emp:
+            parts.append(
+                " ".join(
+                    f'<span style="color:#00ff88;border:1px solid rgba(0,255,136,0.4);'
+                    f'padding:1px 6px;border-radius:8px;margin-right:4px">{x}</span>'
+                    for x in emp[:10]
+                )
+            )
+        else:
+            parts.append('<span style="color:#3a8a9a">—</span>')
+        parts.append('<br><span style="color:#5ab8cc">REINFORCED:</span> ')
+        if reinf:
+            parts.append(
+                " ".join(
+                    f'<span style="color:#00d4ff;border:1px solid rgba(0,212,255,0.35);'
+                    f'padding:1px 6px;border-radius:8px;margin-right:4px">{x}</span>'
+                    for x in reinf[:8]
+                )
+            )
+        else:
+            parts.append('<span style="color:#3a8a9a">—</span>')
+        return "".join(parts)
+
+    def _enter_waiting(self):
+        self._waiting = True
+        self._done = False
+        score = self._payload.get("score")
+        msg = self._payload.get("message") or (
+            f"Score {score}% < threshold — tailoring resume for JD"
+            if score is not None
+            else "Tailoring resume for JD…"
+        )
+        self._score_lbl.setText(msg)
+        self._status.setText("ADAPTING…")
+        self._stats.setText("Analyzing JD keywords · rewriting emphasis · no new skills…")
+        self._html_parts = [
+            "<html><body style='margin:0;padding:10px;font-family:Courier New,monospace;"
+            "font-size:12px;line-height:1.55;background:transparent;color:#8ffcff;'>",
+            "<div style='color:#00d4ff;letter-spacing:2px;'>◆ RESUME ADAPTATION IN PROGRESS</div>",
+            f"<div style='color:#ffcc00;margin-top:8px;'>{self._esc_text(msg)}</div>",
+            "<div style='color:#5ab8cc;margin-top:12px;'>Live diff will stream word-by-word "
+            "(green = added, red = removed)…</div>",
+        ]
+        self._skip_btn.setEnabled(False)
+        self._close_btn.setEnabled(False)
+        self._render()
+
+    def _tick_pulse(self):
+        if not self._waiting:
+            return
+        self._pulse_i = (self._pulse_i + 1) % 4
+        dots = "." * (self._pulse_i + 1)
+        self._status.setText(f"ADAPTING{dots}")
+
+    def apply_stream_payload(self, payload: dict):
+        """Called when tailor finishes — start word-by-word playback of every change."""
+        self._payload = payload or {}
+        self._waiting = False
+        self._pulse.stop()
+        self._job.setText(
+            f"TARGET  //  {self._payload.get('job_title') or 'Role'}  @  "
+            f"{self._payload.get('company') or 'Company'}"
+        )
+        if self._payload.get("message"):
+            self._score_lbl.setText(str(self._payload.get("message")))
+        self._chips.setText(self._chip_text(self._payload))
+        wc = int(self._payload.get("word_change_count") or 0)
+        self._stats.setText(
+            f"＋ {self._payload.get('added_count', 0)} lines rewritten   ·   "
+            f"－ {self._payload.get('removed_count', 0)} lines de-emphasized   ·   "
+            f"{wc} word changes   ·   green=+  red=−"
+        )
+
+        ops = list(self._payload.get("word_ops") or [])
+        if not ops:
+            # fallback from char_ops / text
+            ops = list(self._payload.get("char_ops") or [])
+        if not ops:
+            text = self._payload.get("tailored_full") or self._payload.get("tailored_preview") or ""
+            ops = [{"op": "add", "text": w} for w in re.findall(r"\S+|\s+", text)]
+
+        self._tokens = []
+        for op in ops:
+            kind = op.get("op") or "keep"
+            txt = op.get("text") or ""
+            # word_ops are already tokens; long char chunks get split to words
+            if any(c.isspace() for c in txt) and len(txt) > 1:
+                parts = re.findall(r"\S+|\s+", txt)
+            else:
+                parts = [txt]
+            for part in parts:
+                if part == "":
+                    continue
+                self._tokens.append((kind, part))
+
+        self._html_parts = [
+            "<html><body style='margin:0;padding:8px;font-family:Courier New,monospace;"
+            "font-size:12px;line-height:1.5;background:transparent;color:#8ffcff;'>"
+        ]
+        self._idx = 0
+        self._done = False
+        self._added_words = 0
+        self._removed_words = 0
+        self._skip_btn.setEnabled(True)
+        self._close_btn.setEnabled(False)
+        self._status.setText("STREAMING WORDS…")
+        self._status.setStyleSheet(
+            f"color: {C.GREEN}; font-family: 'Courier New'; font-size: 10px;"
+        )
+        if not self._blink.isActive():
+            self._blink.start(420)
+        self._anim.start(40)
+        self._render()
+
+    @staticmethod
+    def _esc_text(s: str) -> str:
+        return (
+            (s or "")
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+        )
+
+    def _span_word(self, op: str, word: str) -> str:
+        esc = self._esc_text(word).replace("\n", "<br>").replace(" ", "&nbsp;")
+        if op == "add":
+            return (
+                f'<span style="color:#7dffb3;background:rgba(0,255,136,0.14);'
+                f'border-bottom:1px solid #00ff88;">{esc}</span>'
+            )
+        if op == "del":
+            return (
+                f'<span style="color:#ff9aab;background:rgba(255,51,85,0.12);'
+                f'text-decoration:line-through;opacity:0.92;">{esc}</span>'
+            )
+        return f'<span style="color:#4a90a0;">{esc}</span>'
+
+    def _render(self):
+        cursor = (
+            '<span style="color:#00e8ff;font-weight:bold;">▍</span>'
+            if (self._cursor_on and not self._done)
+            else ""
+        )
+        html = "".join(self._html_parts) + cursor + "</body></html>"
+        bar = self._browser.verticalScrollBar()
+        at_bottom = bar.value() >= bar.maximum() - 24
+        self._browser.setHtml(html)
+        if at_bottom or self._idx < 30:
+            bar.setValue(bar.maximum())
+
+    def _tick_cursor(self):
+        self._cursor_on = not self._cursor_on
+        if not self._done:
+            self._render()
+
+    def _tick_words(self):
+        if self._waiting:
+            return
+        if self._idx >= len(self._tokens):
+            self._finish_animation()
+            return
+
+        # Stream one visible word at a time for add/del; keep runs faster
+        op, word = self._tokens[self._idx]
+        if op == "keep":
+            # flush a small keep run
+            n = 0
+            while self._idx < len(self._tokens) and self._tokens[self._idx][0] == "keep" and n < 6:
+                self._html_parts.append(self._span_word("keep", self._tokens[self._idx][1]))
+                self._idx += 1
+                n += 1
+            self._anim.setInterval(18)
+        elif op == "add":
+            self._html_parts.append(self._span_word("add", word))
+            if word.strip():
+                self._added_words += 1
+            self._idx += 1
+            self._anim.setInterval(55)  # readable word-by-word
+        else:
+            self._html_parts.append(self._span_word("del", word))
+            if word.strip():
+                self._removed_words += 1
+            self._idx += 1
+            self._anim.setInterval(48)
+
+        pct = int(100 * self._idx / max(1, len(self._tokens)))
+        self._status.setText(
+            f"STREAMING {pct}%  ·  ＋{self._added_words} words  －{self._removed_words} words"
+        )
+        self._render()
+
+    def _skip_animation(self):
+        if self._done or self._waiting:
+            return
+        while self._idx < len(self._tokens):
+            op, word = self._tokens[self._idx]
+            self._html_parts.append(self._span_word(op, word))
+            if op == "add" and word.strip():
+                self._added_words += 1
+            elif op == "del" and word.strip():
+                self._removed_words += 1
+            self._idx += 1
+        self._finish_animation()
+
+    def _finish_animation(self):
+        if self._done:
+            return
+        self._done = True
+        self._anim.stop()
+        self._blink.stop()
+        self._status.setText(
+            f"COMPLETE  ·  ＋{self._added_words} words added  "
+            f"－{self._removed_words} words removed"
+        )
+        self._status.setStyleSheet(
+            f"color: {C.PRI}; font-family: 'Courier New'; font-size: 10px;"
+        )
+        self._skip_btn.setEnabled(False)
+        self._close_btn.setEnabled(True)
+        self._render()
+        self._secs = 18
+        self._close_tmr.start(1000)
+
+    def _tick_close(self):
+        self._secs -= 1
+        self._status.setText(
+            f"COMPLETE  ·  auto-close {max(0, self._secs)}s  ·  "
+            f"＋{self._added_words}/－{self._removed_words} words"
+        )
+        if self._secs <= 0:
+            self._close_tmr.stop()
+            self.accept()
+
+
 class MainWindow(QMainWindow):
     _log_sig     = pyqtSignal(str)
     _state_sig   = pyqtSignal(str)
     _agent_sig   = pyqtSignal(object)  # str | None
     _persona_sig = pyqtSignal(str)
+    _job_approval_sig = pyqtSignal(dict)
+    _resume_tailor_sig = pyqtSignal(dict)
 
     def __init__(self, face_path: str):
         super().__init__()
@@ -1282,6 +1759,7 @@ class MainWindow(QMainWindow):
         self.on_text_command  = None
         self._muted           = False
         self._current_file: str | None = None
+        self._last_job_approval: dict | None = None
 
         central = QWidget()
         central.setStyleSheet(f"background: {C.BG};")
@@ -1324,6 +1802,9 @@ class MainWindow(QMainWindow):
         self._state_sig.connect(self._apply_state)
         self._agent_sig.connect(self._apply_agent)
         self._persona_sig.connect(self._apply_persona)
+        self._job_approval_sig.connect(self._show_job_approval)
+        self._resume_tailor_sig.connect(self._show_resume_tailor)
+        self._resume_tailor_dlg: ResumeTailorGlassDialog | None = None
 
         self._overlay: SetupOverlay | None = None
         self._ready = self._check_config()
@@ -1563,6 +2044,95 @@ class MainWindow(QMainWindow):
             self._subtitle_lbl.setStyleSheet(f"color: {C.PRI_DIM}; background: transparent;")
             if hasattr(self, "hud"):
                 self.hud._persona_label = "JARVIS"
+
+    def _show_resume_tailor(self, payload: dict):
+        """Glass popup: open on tailor START, then stream word-by-word diffs."""
+        payload = payload or {}
+        phase = (payload.get("phase") or "done").lower()
+        company = payload.get("company") or "?"
+
+        # If start/stream and dialog already open → update in place
+        dlg = getattr(self, "_resume_tailor_dlg", None)
+        try:
+            alive = bool(dlg and dlg.isVisible())
+        except Exception:
+            alive = False
+
+        if phase in {"stream", "done"} and alive:
+            dlg.apply_stream_payload(payload)
+            self._log.append_log(
+                f"JARVIS: JOB: [◆] Live word diff — {company} "
+                f"(＋{payload.get('added_count', 0)}/－{payload.get('removed_count', 0)})"
+            )
+            return
+
+        if phase == "start" and alive:
+            # refresh waiting state on same popup
+            dlg._payload = payload
+            dlg._enter_waiting()
+            self._log.append_log(
+                f"JARVIS: JOB: [◆] Resume adapt START — {company} ({payload.get('message') or ''})"
+            )
+            return
+
+        try:
+            if alive:
+                dlg.close()
+        except Exception:
+            pass
+
+        dlg = ResumeTailorGlassDialog(payload, self)
+        self._resume_tailor_dlg = dlg
+        geo = self.geometry()
+        dlg.adjustSize()
+        dlg.move(
+            geo.x() + max(20, (geo.width() - dlg.width()) // 2),
+            geo.y() + max(40, (geo.height() - dlg.height()) // 2),
+        )
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+        if phase == "start":
+            self._log.append_log(
+                f"JARVIS: JOB: [◆] Resume adapt START — {company} ({payload.get('message') or ''})"
+            )
+        else:
+            self._log.append_log(
+                f"JARVIS: JOB: [◆] Resume adapt UI — {company} "
+                f"(＋{payload.get('added_count', 0)}/－{payload.get('removed_count', 0)})"
+            )
+
+    def _show_job_approval(self, preview: dict):
+        """Qt-thread approval dialog for Job Application Agent."""
+        self._last_job_approval = preview or {}
+        dlg = JobApprovalDialog(preview, self)
+        if dlg.exec():
+            decision = dlg.decision()
+            approval_id = (preview or {}).get("approval_id") or ""
+            # Prefer nested approval_id if preview is wrapped
+            if not approval_id and isinstance(preview, dict):
+                approval_id = preview.get("approval_id") or ""
+            self._log.append_log(
+                f"JARVIS: JOB: [!] UI decision={decision} approval_id={approval_id}"
+            )
+            # Best-effort: run decide on background so UI stays responsive
+            def _run():
+                try:
+                    from actions.jobs.approval import decide
+
+                    if approval_id:
+                        decide(approval_id, decision, player=None)
+                except Exception as e:
+                    print(f"[UI] job approval decide failed: {e}")
+
+            threading.Thread(target=_run, daemon=True).start()
+            if self.on_text_command and approval_id:
+                try:
+                    self.on_text_command(
+                        f"job agent {decision} approval_id {approval_id}"
+                    )
+                except Exception:
+                    pass
 
     def _build_right_panel(self) -> QWidget:
         w = QWidget()
@@ -1830,6 +2400,14 @@ class JarvisUI:
     def set_persona(self, persona_id: str):
         """Thread-safe: switch heading between JARVIS (male) and NOVA (female)."""
         self._win._persona_sig.emit(persona_id or "jarvis")
+
+    def request_job_approval(self, preview: dict):
+        """Thread-safe: show job application approval dialog."""
+        self._win._job_approval_sig.emit(preview or {})
+
+    def show_resume_tailor(self, payload: dict):
+        """Thread-safe: glass popup demo of resume changes vs JD."""
+        self._win._resume_tailor_sig.emit(payload or {})
 
     def wait_for_api_key(self):
         while not self._win._ready:

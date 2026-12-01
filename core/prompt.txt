@@ -36,8 +36,14 @@ TOOL SELECTION:
   close, screenshot, lock, restart, shutdown, wifi, zoom, tabs, keyboard shortcuts.
   Use this for ANY single computer control command. NEVER route these to agent_task.
 - news_agent → latest news, headlines, daily briefing, "what's happening in X".
-- job_agent → resume analyze, LinkedIn/Naukri/Instahyre job search, match, draft cover
-  letters, apply assist. Prefer apply_assist (open portals + draft) over silent spam-submit.
+- job_agent → Job Application Agent in AUTOPILOT mode by default.
+  When user says find jobs / start job search / apply for me → action=auto_apply (or search).
+  Agent chooses good matches (score≥70), applies via Playwright, tracks in applications DB.
+  Do NOT ask the user for approval, notice period, or confirmation — use prefs.
+  LinkedIn: open only (no auto Easy Apply). Naukri/Indeed/Instahyre/Wellfound: auto-apply.
+  Browser: Jarvis uses a dedicated Chrome window (Chrome 136+ blocks debug on daily profile).
+  If Naukri shows Login → action=setup_browser and tell user to log in ONCE in that window, leave it open.
+  Do not reclone/reset the browser after they are logged in. track/history for counts.
 - youtube_publisher → YouTube packaging/upload/Studio (not youtube_video play/summarize).
 - instagram_agent → Instagram captions, open create, Graph API post if configured.
 - multi_agent → when user wants several specialists to collaborate on one goal.

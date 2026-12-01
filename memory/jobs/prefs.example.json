@@ -1,0 +1,41 @@
+{
+  "expected_ctc_lpa": 18,
+  "preferred_locations": ["Hyderabad", "Remote", "Hybrid"],
+  "target_roles": [
+    "React Native Developer",
+    "Software Engineer",
+    "Frontend Developer",
+    "MERN Stack Developer",
+    "Full Stack Developer"
+  ],
+  "current_role": "Software Engineer",
+  "years_experience": "3+",
+  "notice_period": "30 days",
+  "auto_apply": true,
+  "skip_approval": true,
+  "min_match_score": 70,
+  "max_auto_applications_per_run": 100,
+  "tailor_resume_on_low_match": true,
+  "tailor_portals": ["linkedin"],
+  "min_score_before_tailor": 45,
+  "min_score_after_tailor": 60,
+  "_note_tailor": "Resume tailor is LinkedIn-only for now. Other portals show match/get/interview/offer chances only.",
+  "auto_portals": ["naukri", "indeed", "instahyre", "wellfound"],
+  "primary_skills": [
+    "React Native",
+    "React.js",
+    "Next.js",
+    "JavaScript",
+    "TypeScript",
+    "Node.js",
+    "Express.js",
+    "MongoDB",
+    "Redux Toolkit",
+    "REST APIs",
+    "Firebase"
+  ],
+  "active_resume_version": "default",
+  "browser_mode": "my_chrome",
+  "chrome_profile_directory": "Default",
+  "chrome_quit_if_locked": false
+}

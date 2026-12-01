@@ -1,0 +1,12 @@
+{
+  "weights": {
+    "skills": 0.45,
+    "experience": 0.2,
+    "location": 0.15,
+    "title": 0.15,
+    "salary": 0.05
+  },
+  "strong_match_min": 80,
+  "good_match_min": 65,
+  "disclaimer": "Match scores are advisory only — not a hiring probability."
+}
